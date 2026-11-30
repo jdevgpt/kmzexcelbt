@@ -111,6 +111,8 @@
 
   // ───────────────────────── tabla de defectos ─────────────────────────
   // Campos no vacíos en orden: TIPO, CT, CÓDIGO, TEXTO, RUTA, NOMBRE IMAGEN, MAPA, extras…
+  // «A/B» → «A / B» en las descripciones de los defectos
+  const barra = t => String(t || '').replace(/\s*\/\s*/g, ' / ').replace(/\s{2,}/g, ' ').trim();
   function parseDefects(rows) {
     const out = [], avisos = [];
     rows.forEach((raw, i) => {
@@ -125,9 +127,9 @@
         codigo = f[ic].toUpperCase();
         const d = f[ic + 1];
         const esRutaImg = /\.(jpe?g|png|gif|webp)$/i.test(d || '') || /(^|[\\/])[A-Za-z]+_Images[\\/]/i.test(d || '');
-        if (d && !parseCoords(d) && !esRutaImg) desc = d;
+        if (d && !parseCoords(d) && !esRutaImg) desc = barra(d);
       } else {
-        for (const x of f) { const inf = inferirCodigo(x); if (inf) { codigo = inf.codigo; desc = inf.resto; break; } }
+        for (const x of f) { const inf = inferirCodigo(x); if (inf) { codigo = inf.codigo; desc = barra(inf.resto); break; } }
       }
       if (!codigo) { avisos.push(`Fila ${i + 1} de la tabla de defectos sin código de defecto reconocible: se ignora.`); return; }
       const ctIdx = f.findIndex((x, k) => k < (ic < 0 ? f.length : ic) && /^\d{3,6}$/.test(x));
@@ -218,6 +220,7 @@
       let desc = trim(r.defecto);
       if (!codes.length && desc) { const inf = inferirCodigo(desc); if (inf) { codes.push(inf.codigo); desc = inf.resto; } }
       else if (desc) { const inf = inferirCodigo(desc); if (inf && codes.includes(inf.codigo)) desc = inf.resto; }
+      desc = barra(desc);
       codes.forEach(c => defs.push({ codigo: c, desc, node: r.node, metodo: 'tabla principal', dist: 0, origen: 'tabla principal', linea: r.linea }));
     });
     const pd = parseDefects(defectRows || []); avisos.push(...pd.avisos);
@@ -1026,7 +1029,7 @@
         if (!best) return;
         if (bd > 3) avisos.push(`Defecto ${codigo}: el marcador está a ${fmtMiles(bd)} m del apoyo más cercano (${best.name}); se asigna a ese apoyo.`);
       }
-      const desc = campoPopup(p.desc, 'Descripci[oó]n') || '';
+      const desc = barra(campoPopup(p.desc, 'Descripci[oó]n') || '');
       if (!defPorNodo.has(best)) defPorNodo.set(best, []);
       defPorNodo.get(best).push({ codigo, desc, imgs: p.imgs });
     });
