@@ -1,8 +1,17 @@
 /* Interfaz de KMZ + ANEXO III Red BT */
 (function () {
   'use strict';
-  const APP_VERSION = '1.13.3';
+  const APP_VERSION = '1.13.4';
   const C = window.Core;
+
+  // separación entre líneas compartidas (se guarda en este navegador)
+  (function () {
+    const k = 'kmzexcelbt.sep', inp = document.getElementById('inSep'); if (!inp) return;
+    let v = null; try { v = localStorage.getItem(k); } catch (e) {}
+    if (v) inp.value = v;
+    C.setSeparacion(inp.value);
+    inp.addEventListener('change', () => { const r = C.setSeparacion(inp.value); inp.value = r; try { localStorage.setItem(k, String(r)); } catch (e) {} });
+  })();
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 

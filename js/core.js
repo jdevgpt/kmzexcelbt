@@ -491,10 +491,13 @@
     return [{ lat: a.lat + oy / mLat, lon: a.lon + ox / mLon }, { lat: b.lat + oy / mLat, lon: b.lon + ox / mLon }];
   }
   // Líneas que van por el mismo tramo: una al lado de otra en orden de salida (SAL01, SAL02, SAL03…),
-  // centradas sobre el tramo. Con 2 líneas, 1,5 m entre ellas; con más, se juntan para que el haz no pase de 3 m.
+  // centradas sobre el tramo. Entre línea y línea, SEP metros (0,5 por defecto, se cambia en la app);
+  // con más de 3 se juntan para que el haz no pase de 2·SEP.
+  let SEP = 0.5;
+  function setSeparacion(m) { const v = parseFloat(String(m).replace(',', '.')); if (v > 0 && v <= 10) SEP = v; return SEP; }
   function desplazamiento(posicion, totalLineas) {
     if (totalLineas <= 1) return 0;
-    const sep = totalLineas <= 3 ? 1.5 : 3 / (totalLineas - 1);
+    const sep = totalLineas <= 3 ? SEP : 2 * SEP / (totalLineas - 1);
     return ((totalLineas - 1) / 2 - posicion) * sep; // positivo = a la izquierda: SAL01 queda a la izquierda mirando desde el PT
   }
   // Carril de cada salida: en cada tramo de salidas compartidas, las líneas de un mismo recorrido común
@@ -1241,7 +1244,7 @@
     return { avisos, nFotos: imgs.length };
   }
 
-  const api = { medirKml, tablaDesdeKmz, numeracionSeguida, SECCIONES, filasSecciones, editarTabla, normSeccion, analizarNumeracion, propuestaCompactar, propuestaCambio, renumerar, haversine, parseCoords, splitTable, parseMain, parseDefects, buildModel, asociarFotos, buildKml, leyendaFilas, distancias,
+  const api = { setSeparacion, medirKml, tablaDesdeKmz, numeracionSeguida, SECCIONES, filasSecciones, editarTabla, normSeccion, analizarNumeracion, propuestaCompactar, propuestaCambio, renumerar, haversine, parseCoords, splitTable, parseMain, parseDefects, buildModel, asociarFotos, buildKml, leyendaFilas, distancias,
     parseKml, buildAnexo, anexoSheetXml, anexoWorkbookXml, anexoRichData, anexoContentTypes, anexoWorkbookRels, GRAVEDAD_DEFECTO, generarAnexoXlsx, normTipo, claseTipo, tieneCGP, salHex, salName, fmtMiles, pad2, upperEs, excelSerialToDate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(typeof window !== 'undefined' ? window : globalThis);
