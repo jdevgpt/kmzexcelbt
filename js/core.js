@@ -102,7 +102,7 @@
       const fs = !looksDate(fecha) && excelSerialToDate(fecha); if (fs) fecha = fs;
       out.push({
         n: out.length, linea: i + 1, fecha, ct: g(1), cuadro: g(2), salida: g(3), apoyo: g(4), tipo: g(5),
-        inicio: g(6), fin: g(7), seccion: g(8), dist: g(9), obs: g(10), cod: g(11), defecto: g(12),
+        inicio: g(6), fin: g(7), seccion: limpiarSeccion(g(8)), dist: g(9), obs: g(10), cod: g(11), defecto: g(12),
         mapaTxt: g(13), mapa: parseCoords(g(13)), raw, off, idxRaw: i
       });
     });
@@ -299,6 +299,8 @@
       return f.join(sep);
     }).join('\n');
   }
+  // «(D) AL4X10», «(M) 4X6»: la marca entre paréntesis es solo para los técnicos en AppSheet; en la app, el KMZ y el ANEXO III va sin ella
+  function limpiarSeccion(v) { return String(v == null ? '' : v).replace(/\(\s*(D|M|DES|MAN)\.?\s*\)/gi, '').replace(/\s*\/\s*/g, ' / ').replace(/\s{2,}/g, ' ').trim(); }
   const normSeccion = s => upperEs(deaccent(s)).replace(/\s+/g, '').replace(/[*×]/g, 'X');
 
   // ───────────────────────── numeración de apoyos ─────────────────────────
