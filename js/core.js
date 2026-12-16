@@ -266,14 +266,33 @@
 
     const model = { ct, pt, nodes, byKey, filas, tramos, defectos: defs, avisos, notas, opts, compartidos: [], findNode };
     aplicarCompartidos(model, opts.compartidos || '');
+    aplicarDobles(model);
     return model;
+  }
+  // Salida doblada: «2XRZ50» en la sección de una salida = esa salida lleva dos trenzados por ese tramo.
+  // Se dibuja una línea más del mismo color al lado y sus metros cuentan dos veces (KMZ y ANEXO III).
+  function multiplicidad(sec) { const m = String(sec || '').trim().match(/^(\d+)\s*[X×*]\s*RZ/i); return m ? Math.max(1, Math.min(+m[1], 6)) : 1; }
+  function aplicarDobles(model) {
+    model.tramos.forEach(t => {
+      if (t.dist == null || !t.row) return;
+      const partes = String(t.row.seccion || '').split(/\s*\/\s*/);
+      // mismo orden que la columna SECCIÓN: la de su salida y luego las que van por el mismo tramo
+      const sal = [t.salida];
+      model.compartidos.filter(c => c.tramo === t && !c.doble).forEach(c => { if (!sal.includes(c.salida)) sal.push(c.salida); });
+      sal.forEach((sa, p) => {
+        const k = multiplicidad(partes[p]);
+        for (let j = 1; j < k; j++) model.compartidos.push({ tramo: t, salida: sa, orden: 90 + j, linea: -1, doble: j });
+      });
+    });
+    const n = model.compartidos.filter(c => c.doble).length;
+    if (n) model.notas.push(`Salidas dobladas (2XRZ…): ${n} línea${n === 1 ? '' : 's'} de más, dibujada${n === 1 ? '' : 's'} al lado y contada${n === 1 ? '' : 's'} en los metros.`);
   }
 
 
 
 
   // ───────────────────────── secciones ─────────────────────────
-  const SECCIONES = ['RZ150', 'RZ95', 'RZ50', 'RZ25', 'RZ2X25', 'RZ2X16', 'RZ2X10', 'CU2X6', 'CU2X10', 'AL2X6', 'AL2X10', 'CU3X6', 'CU3X10', 'AL3X6', 'AL3X10', 'CU4X6', 'CU4X10', 'AL4X6', 'AL4X10', '2X6', '2X10', '2X16', '3X6', '3X10', '3X16', '4X6', '4X10', '4X16'];
+  const SECCIONES = ['RZ150', 'RZ95', 'RZ50', 'RZ25', '2XRZ150', '2XRZ95', '2XRZ50', '2XRZ25', 'RZ2X25', 'RZ2X16', 'RZ2X10', 'CU2X6', 'CU2X10', 'AL2X6', 'AL2X10', 'CU3X6', 'CU3X10', 'AL3X6', 'AL3X10', 'CU4X6', 'CU4X10', 'AL4X6', 'AL4X10', '2X6', '2X10', '2X16', '3X6', '3X10', '3X16', '4X6', '4X10', '4X16'];
   // Filas para el editor: sección propia y, si su tramo lo comparten otras salidas, la de cada una ("RZ95 / RZ50")
   function filasSecciones(model) {
     const comp = new Map();
@@ -515,7 +534,7 @@
     conComp.forEach(t => {
       const r = raiz(t); if (!salidas.has(r)) { salidas.set(r, new Set()); tramosGrupo.set(r, []); }
       const S = salidas.get(r); S.add(t.salida); tramosGrupo.get(r).push(t);
-      model.compartidos.filter(c => c.tramo === t).forEach(c => S.add(c.salida));
+      model.compartidos.filter(c => c.tramo === t).forEach(c => S.add(c.doble ? c.salida + c.doble / 100 : c.salida));
     });
     // Orden de los carriles: por número de salida, pero las que se desvían a la izquierda van a la izquierda
     // (la que se desvía antes, más por fuera) y las que se desvían a la derecha, a la derecha. Así no se cruzan.
@@ -531,7 +550,7 @@
     const ordenes = new Map();
     salidas.forEach((S, r) => {
       const enGrupo = new Set(tramosGrupo.get(r));
-      const info = [...S].map(sal => {
+      const info = [...S].filter(sal => Number.isInteger(sal)).map(sal => {
         const L = lineasDe(sal), dentro = L.filter(l => l.t && enGrupo.has(l.t)), fuera = L.filter(l => !l.t || !enGrupo.has(l.t));
         const nodosDentro = new Set(); dentro.forEach(l => { nodosDentro.add(l.a); nodosDentro.add(l.b); });
         let lado = 0, donde = Infinity;
@@ -547,6 +566,7 @@
         });
         return { sal, lado, donde };
       });
+      [...S].filter(sal => !Number.isInteger(sal)).forEach(sal => { const b = info.find(i => i.sal === Math.floor(sal)) || { lado: 0, donde: Infinity }; info.push({ sal, lado: b.lado, donde: b.donde }); });
       const izq = info.filter(i => i.lado < 0).sort((a, b) => a.donde - b.donde || a.sal - b.sal);
       const cen = info.filter(i => i.lado === 0).sort((a, b) => a.sal - b.sal);
       const der = info.filter(i => i.lado > 0).sort((a, b) => b.donde - a.donde || a.sal - b.sal);
@@ -555,8 +575,9 @@
     model._carriles = t => { if (!padre.has(t)) return null; return ordenes.get(raiz(t)); };
     return model._carriles;
   }
-  function posicionEnTramo(model, t, sal) {
+  function posicionEnTramo(model, t, sal, doble) {
     const S = carriles(model)(t);
+    if (doble) sal = sal + doble / 100;
     if (!S) return { pos: 0, total: 1 };
     return { pos: S.indexOf(sal), total: S.length };
   }
@@ -718,10 +739,10 @@
       k += `\t\t<Folder>\n\t\t\t<name>${g}</name>\n`;
       grupos[g].t.forEach(t => {
         const base = t.compartido ? t.compartido.tramo : (t.adicional ? null : t);
-        const pe = base ? posicionEnTramo(model, base, t.salida) : { pos: 0, total: 1 };
+        const pe = base ? posicionEnTramo(model, base, t.salida, t.compartido && t.compartido.doble) : { pos: 0, total: 1 };
         const off = desplazamiento(pe.pos, pe.total);
         const cs = off ? paralela(t.a.coords, t.b.coords, off) : [t.a.coords, t.b.coords];
-        const nom = `${t.a.code} → ${t.b.code}` + (t.compartido ? ` (compartido con ${salName(t.compartido.tramo.salida)})` : t.adicional ? ` (recorrido ${salName(t.salida)})` : '');
+        const nom = `${t.a.code} → ${t.b.code}` + (t.compartido && t.compartido.doble ? ` (doble ${salName(t.salida)})` : t.compartido ? ` (compartido con ${salName(t.compartido.tramo.salida)})` : t.adicional ? ` (recorrido ${salName(t.salida)})` : '');
         k += `\t\t\t<Placemark>\n\t\t\t\t<name>${nom}</name>\n\t\t\t\t<styleUrl>#sSAL${pad2(t.salida)}</styleUrl>\n\t\t\t\t<LineString>\n\t\t\t\t\t<tessellate>1</tessellate>\n\t\t\t\t\t<coordinates>\n\t\t\t\t\t\t${coordStr(cs[0])} ${coordStr(cs[1])} \n\t\t\t\t\t</coordinates>\n\t\t\t\t</LineString>\n\t\t\t</Placemark>\n`;
       });
       k += '\t\t</Folder>\n';
@@ -869,8 +890,8 @@
     const porCode = new Map(ap.filter(a => a.code).map(a => [a.code, a]));
     const cerca = q => { let best = null, bd = 4; ap.forEach(a => { const d = haversine(a.p, q); if (d < bd) { bd = d; best = a; } }); return best; };
     const aCgp = l => cgps.some(c => haversine(l.ini, c) < 4 || haversine(l.fin, c) < 4) && !(cerca(l.ini) && cerca(l.fin) && haversine(l.ini, l.fin) > 4);
-    const lineas = kd.lineas.filter(l => (l.carpeta === 'SALIDAS' || !kd.lineas.some(x => x.carpeta === 'SALIDAS')) && !/\((compartido|recorrido)/i.test(l.name) && !aCgp(l));
-    const lineasComp = kd.lineas.filter(l => /\((compartido|recorrido)/i.test(l.name));
+    const lineas = kd.lineas.filter(l => (l.carpeta === 'SALIDAS' || !kd.lineas.some(x => x.carpeta === 'SALIDAS')) && !/\((compartido|recorrido|doble)/i.test(l.name) && !aCgp(l));
+    const lineasComp = kd.lineas.filter(l => /\((compartido|recorrido|doble)/i.test(l.name));
     const aristas = [];
     lineas.forEach(l => {
       const nm = l.name.split(/\s*(?:->|→)\s*/);
@@ -898,7 +919,7 @@
     let compartidos = 0; const circuitos = {};
     const resCode = x => { x = trim(x); if (porCode.has(x)) return porCode.get(x); if (pt && (/^(PT|CT)\s*\d+$/i.test(x) || x === pt.ct || x === pt.ct + '000000')) return pt; return null; };
     lineasComp.forEach(l => {
-      const nm = l.name.replace(/\s*\((compartido|recorrido)[^)]*\)\s*$/i, '').split(/\s*(?:->|→)\s*/);
+      const nm = l.name.replace(/\s*\((compartido|recorrido|doble)[^)]*\)\s*$/i, '').split(/\s*(?:->|→)\s*/);
       let A = nm.length === 2 ? resCode(nm[0]) : null, B = nm.length === 2 ? resCode(nm[1]) : null;
       if (!A || !B) { A = cerca(l.ini); B = cerca(l.fin); }
       const hijo = A && B ? (B.padre === A ? B : A.padre === B ? A : null) : null;
@@ -984,8 +1005,8 @@
     model.tramos.forEach(t => {
       const A = pos(t.a), B = pos(t.b); if (!A || !B) return;
       const nombres = [`${t.a.code} → ${t.b.code}`, `${t.b.code} → ${t.a.code}`];
-      let L = kd.lineas.findIndex((l, i) => !usadas.has(i) && !/\((compartido|recorrido)/i.test(l.name) && nombres.includes(l.name.replace(/\s*(->|→)\s*/, ' → ')));
-      if (L < 0) L = kd.lineas.findIndex((l, i) => !usadas.has(i) && !/\((compartido|recorrido)/i.test(l.name) && ((haversine(l.ini, A) < 4 && haversine(l.fin, B) < 4) || (haversine(l.ini, B) < 4 && haversine(l.fin, A) < 4)));
+      let L = kd.lineas.findIndex((l, i) => !usadas.has(i) && !/\((compartido|recorrido|doble)/i.test(l.name) && nombres.includes(l.name.replace(/\s*(->|→)\s*/, ' → ')));
+      if (L < 0) L = kd.lineas.findIndex((l, i) => !usadas.has(i) && !/\((compartido|recorrido|doble)/i.test(l.name) && ((haversine(l.ini, A) < 4 && haversine(l.fin, B) < 4) || (haversine(l.ini, B) < 4 && haversine(l.fin, A) < 4)));
       if (L < 0) avisos.push(`Topología: el tramo ${t.a.name} → ${t.b.name} de la tabla no tiene línea en SALIDAS del KMZ.`);
       else {
         usadas.add(L); const l = kd.lineas[L]; lineaDe.set(t, l);
@@ -1008,7 +1029,7 @@
       cgpExtra.set(a.n, (cgpExtra.get(a.n) || 0) + d); if (!conLinea) cgpRecta += d;
       resumen.push(`Apoyo ${a.n.esPT ? a.n.name : a.n.apoyo}: CGP/CPM a ${Math.round(d)} m${conLinea ? ' (línea dibujada)' : ''}, sumados a su DIST.`);
     });
-    kd.lineas.forEach((l, i) => { if (!usadas.has(i) && !/\((compartido|recorrido)/i.test(l.name)) avisos.push(`Topología: la línea "${l.name}" del KMZ no corresponde a ningún tramo INICIO/FIN de la tabla.`); });
+    kd.lineas.forEach((l, i) => { if (!usadas.has(i) && !/\((compartido|recorrido|doble)/i.test(l.name)) avisos.push(`Topología: la línea "${l.name}" del KMZ no corresponde a ningún tramo INICIO/FIN de la tabla.`); });
 
     // Defectos desde las carpetas ZOBX y DEFECTOS del KMZ
     const marcas = kd.puntos.filter(p => p.carpeta === 'ZOBX' || p.carpeta === 'DEFECTOS');
@@ -1061,7 +1082,7 @@
           const ck = opts.circuitos && opts.circuitos[kc];
           const nComp = (model.compartidos || []).filter(c => c.tramo === t).length;
           if (ck) { d += ck.extra; resumen.push(`Apoyo ${r.apoyo} (${salName(+r.salida)}): tramo con ${ck.n} circuitos, DIST. = suma de las ${ck.n} líneas.`); }
-          else if (nComp) { d *= 1 + nComp; resumen.push(`Apoyo ${r.apoyo} (${salName(+r.salida)}): tramo con ${1 + nComp} circuitos, DIST. × ${1 + nComp}.`); }
+          else if (nComp) { const nD = (model.compartidos || []).filter(c => c.tramo === t && c.doble).length; d *= 1 + nComp; resumen.push(`Apoyo ${r.apoyo} (${salName(+r.salida)}): tramo con ${1 + nComp} líneas${nD ? ` (${nD} por salida doblada, 2XRZ)` : ''}, DIST. × ${1 + nComp}.`); }
           dist = d; // se redondea al final, de forma que la suma cuadre con el total sin decimales
         }
       }
